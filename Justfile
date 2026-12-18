@@ -43,17 +43,12 @@ photo-post dir:
     ./scripts/photo-post.py {{ dir }}
 
 # Usage - just develop-roll '2026/06-bonaire'
-# Like photo-post, but pulls the canonical images down from GCS to /mnt/photos
-# before generating the post.
-develop-roll dir:
-    sudo mkdir -p "/mnt/photos/{{ dir }}/"
-    sudo gsutil -m rsync -d -r "gs://images.mccurdyc.dev/images/{{ dir }}/" "/mnt/photos/{{ dir }}/"
-    gsutil -m rsync -d -r "gs://images.mccurdyc.dev/images/{{ dir }}/" "gs://www.mccurdyc.dev/images/{{ dir }}/"
-    ./scripts/photo-post.py {{ dir }}
+# Kept as an alias now that /mnt/photos is the canonical photo archive.
+develop-roll dir: (photo-post dir)
 
-# Remove _L***.jpg images
+# Remove macOS metadata files from the photo archive.
 clean-images:
-    find /mnt/photos -name "._*" -exec sudo rm -rf {} \;
+    find /mnt/photos -name "._*" -type f -delete
 
 # Uploads book cover images to GCS
 sync-bookcovers:
@@ -71,6 +66,6 @@ obsidian-book:
 import-books:
     ./scripts/supernote-to-book.sh
 
-# List images
+# List images in the local photo archive.
 list-images dir:
-    gsutil ls gs://images.mccurdyc.dev/images/{{ dir }}
+    find "/mnt/photos/{{ dir }}" -maxdepth 1 -type f

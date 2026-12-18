@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-GCS_BASE = "gs://images.mccurdyc.dev"
+PHOTOS_ROOT = Path("/mnt/photos")
 IMAGE_EXTENSIONS = (
     ".avif",
     ".bmp",
@@ -36,23 +36,16 @@ def _natural_sort_key(path):
 
 
 def list_images(dir_path):
-    """Return sorted public image URLs for a directory in GCS."""
-    url = f"{GCS_BASE}/images/{dir_path}/"
-    result = run(["gsutil", "ls", url], capture_output=True)
-    lines = (line.strip() for line in result.stdout.splitlines() if line.strip())
+    """Return sorted site-relative image paths from the local photo archive."""
     images = [
-        line
-        for line in lines
-        if any(line.lower().endswith(ext) for ext in IMAGE_EXTENSIONS)
+        path
+        for path in (PHOTOS_ROOT / dir_path).iterdir()
+        if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
     ]
-    return sorted(images, key=_natural_sort_key)
-
-
-def image_path_from_gcs(gcs_url):
-    """Convert a gs:// URL to a site-relative /images/... path."""
-    if gcs_url.startswith(GCS_BASE):
-        return gcs_url[len(GCS_BASE):]
-    return gcs_url
+    return [
+        f"/images/{path.relative_to(PHOTOS_ROOT).as_posix()}"
+        for path in sorted(images, key=_natural_sort_key)
+    ]
 
 
 def create_post(post_name):
@@ -112,13 +105,12 @@ def main():
     dir_path = args.dir
     post_name = dir_path.replace("/", "-")
 
-    images = list_images(dir_path)
-    if not images:
+    image_paths = list_images(dir_path)
+    if not image_paths:
         print(f"error: no images found for {dir_path}", file=sys.stderr)
         sys.exit(1)
 
     post_path = create_post(post_name)
-    image_paths = [image_path_from_gcs(url) for url in images]
 
     update_frontmatter(post_path, image_paths[-1])
     replace_or_append_gallery(post_path, build_gallery(image_paths))

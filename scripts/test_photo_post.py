@@ -2,9 +2,10 @@
 """Unit tests for photo-post.py."""
 
 import importlib.util
+import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 # Load photo-post.py as a module despite the hyphen in its filename.
 _spec = importlib.util.spec_from_file_location(
@@ -18,59 +19,42 @@ _spec.loader.exec_module(photo_post)
 class TestListImages(unittest.TestCase):
     """Tests for list_images."""
 
-    @patch.object(photo_post, "run")
-    def test_filters_directory_entry(self, mock_run):
-        """Directory URLs returned by gsutil ls are not emitted as images."""
-        mock_run.return_value = MagicMock(
-            stdout=(
-                "gs://images.mccurdyc.dev/images/2026/09/30/roll/WALK-WITH-BANKSY/\n"
-                "gs://images.mccurdyc.dev/images/2026/09/30/roll/WALK-WITH-BANKSY/1.jpeg\n"
-                "gs://images.mccurdyc.dev/images/2026/09/30/roll/WALK-WITH-BANKSY/2.jpeg\n"
-            ),
-        )
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.photos_root = Path(self.temp_dir.name)
+        self.image_dir = self.photos_root / "2026/early"
+        self.image_dir.mkdir(parents=True)
 
-        images = photo_post.list_images("2026/09/30/roll/WALK-WITH-BANKSY")
+    def tearDown(self):
+        self.temp_dir.cleanup()
 
-        self.assertEqual(len(images), 2)
-        self.assertTrue(
-            all(not url.endswith("/") for url in images),
-            msg="directory URL should be filtered out",
-        )
+    def test_filters_non_images_and_returns_site_paths(self):
+        """Only local image files are emitted as site-relative paths."""
+        (self.image_dir / "1.jpeg").touch()
+        (self.image_dir / "2.JPG").touch()
+        (self.image_dir / "notes.txt").touch()
+        (self.image_dir / "nested").mkdir()
 
-    @patch.object(photo_post, "run")
-    def test_natural_sort_order(self, mock_run):
-        """Filenames sort numerically (1, 2, 10) instead of lexicographically."""
-        mock_run.return_value = MagicMock(
-            stdout=(
-                "gs://images.mccurdyc.dev/images/2026/early/\n"
-                "gs://images.mccurdyc.dev/images/2026/early/10.jpeg\n"
-                "gs://images.mccurdyc.dev/images/2026/early/1.jpeg\n"
-                "gs://images.mccurdyc.dev/images/2026/early/2.jpeg\n"
-                "gs://images.mccurdyc.dev/images/2026/early/11.jpeg\n"
-            ),
-        )
+        with patch.object(photo_post, "PHOTOS_ROOT", self.photos_root):
+            images = photo_post.list_images("2026/early")
 
-        images = photo_post.list_images("2026/early")
-        basenames = [Path(url).name for url in images]
-
-        self.assertEqual(basenames, ["1.jpeg", "2.jpeg", "10.jpeg", "11.jpeg"])
-
-
-class TestImagePathFromGcs(unittest.TestCase):
-    """Tests for image_path_from_gcs."""
-
-    def test_strips_gcs_base(self):
-        """A gs:// URL is converted to a site-relative /images/... path."""
-        gcs_url = "gs://images.mccurdyc.dev/images/2026/early/0001.jpg"
         self.assertEqual(
-            photo_post.image_path_from_gcs(gcs_url),
-            "/images/2026/early/0001.jpg",
+            images,
+            ["/images/2026/early/1.jpeg", "/images/2026/early/2.JPG"],
         )
 
-    def test_passes_through_non_gcs_url(self):
-        """Non-GCS URLs are returned unchanged."""
-        url = "/images/2026/early/0001.jpg"
-        self.assertEqual(photo_post.image_path_from_gcs(url), url)
+    def test_natural_sort_order(self):
+        """Filenames sort numerically (1, 2, 10) instead of lexicographically."""
+        for name in ["10.jpeg", "1.jpeg", "2.jpeg", "11.jpeg"]:
+            (self.image_dir / name).touch()
+
+        with patch.object(photo_post, "PHOTOS_ROOT", self.photos_root):
+            images = photo_post.list_images("2026/early")
+
+        self.assertEqual(
+            [Path(path).name for path in images],
+            ["1.jpeg", "2.jpeg", "10.jpeg", "11.jpeg"],
+        )
 
 
 if __name__ == "__main__":
